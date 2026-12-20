@@ -45,6 +45,60 @@
   }
   .badge { display: inline-block; margin-top: 4px; font-size: 12px; opacity: 0.7; }
   footer { margin-top: 40px; text-align: center; font-size: 13px; opacity: 0.65; }
+
+  /* ---------- Clear high scores ---------- */
+  .tools { margin-top: 30px; text-align: center; }
+  button {
+    font: bold 14px "Courier New", monospace;
+    color: #2b2b3a;
+    background: #fff;
+    border: 3px solid #2b2b3a;
+    border-radius: 10px;
+    padding: 8px 14px;
+    cursor: pointer;
+    box-shadow: 3px 3px 0 #2b2b3a;
+  }
+  button:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 #2b2b3a; }
+  button:disabled { opacity: 0.4; cursor: default; box-shadow: none; transform: none; }
+  button.danger { color: #fff; background: #b3382c; }
+  #modal {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(43, 43, 58, 0.6);
+  }
+  #modal[hidden] { display: none; }
+  .dialog {
+    width: 100%;
+    max-width: 380px;
+    padding: 22px;
+    background: #fff;
+    border: 3px solid #2b2b3a;
+    border-radius: 16px;
+    box-shadow: 5px 5px 0 #2b2b3a;
+  }
+  .dialog h2 { margin: 0 0 6px; font-size: 20px; text-align: center; }
+  .dialog .hint { margin: 0 0 14px; font-size: 13px; text-align: center; opacity: 0.7; }
+  .opt {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 6px;
+    font-size: 16px;
+    border-bottom: 1px solid #ddd;
+    cursor: pointer;
+  }
+  .opt input { width: 22px; height: 22px; margin: 0; flex: none; }
+  .opt .name { flex: 1; }
+  .opt .val { font-size: 14px; opacity: 0.7; }
+  .opt.empty { opacity: 0.5; cursor: default; }
+  .actions { display: flex; gap: 10px; margin-top: 18px; }
+  .actions button { flex: 1; }
+  #status { min-height: 18px; margin: 12px 0 0; font-size: 13px; text-align: center; }
 </style>
 </head>
 <body>
@@ -78,7 +132,108 @@
     </a>
   </div>
 
-  <footer>High scores are saved in your own browser.</footer>
+  <div class="tools">
+    <button id="openClear" type="button">CLEAR HIGH SCORES</button>
+  </div>
+
+  <footer>High scores are saved in your own browser.<br>
+  Full screen: tap FULL in a game (Android / iPad). On iPhone, use Share &rarr; Add to Home Screen.</footer>
 </main>
+
+<div id="modal" hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="clearTitle">
+    <h2 id="clearTitle">Clear high scores</h2>
+    <p class="hint">Pick the games to reset. This can't be undone.</p>
+    <div id="options"></div>
+    <div class="actions">
+      <button id="cancelClear" type="button">CLOSE</button>
+      <button id="doClear" type="button" class="danger" disabled>CLEAR</button>
+    </div>
+    <p id="status" role="status"></p>
+  </div>
+</div>
+
+<script>
+  // Each game keeps its own high score in this browser's localStorage under these keys.
+  // (Games are served from the same site, so this page can read and clear them.)
+  const GAMES = [
+    { name: "Badger Runner", icon: "\uD83E\uDDA1", key: "badgerHighScore" },
+    { name: "Flying Pig",    icon: "\uD83D\uDC37", key: "pigHighScore" },
+    { name: "Mouse Run",     icon: "\uD83D\uDC2D", key: "mouseHighScore" }
+  ];
+
+  const modal = document.getElementById("modal");
+  const optionsEl = document.getElementById("options");
+  const clearBtn = document.getElementById("doClear");
+  const statusEl = document.getElementById("status");
+  const openBtn = document.getElementById("openClear");
+
+  function readScore(key) {
+    try { return Number(localStorage.getItem(key) || 0); } catch (err) { return 0; }
+  }
+
+  function updateClearButton() {
+    clearBtn.disabled = !optionsEl.querySelector("input:checked");
+  }
+
+  function buildOptions() {
+    optionsEl.textContent = "";
+    for (const g of GAMES) {
+      const score = readScore(g.key);
+      const label = document.createElement("label");
+      label.className = "opt" + (score > 0 ? "" : " empty");
+
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.value = g.key;
+      box.disabled = score <= 0;                       // nothing to clear
+      box.addEventListener("change", updateClearButton);
+
+      const name = document.createElement("span");
+      name.className = "name";
+      name.textContent = g.icon + " " + g.name;
+
+      const val = document.createElement("span");
+      val.className = "val";
+      val.textContent = score > 0 ? String(score).padStart(5, "0") : "no score";
+
+      label.append(box, name, val);
+      optionsEl.appendChild(label);
+    }
+    updateClearButton();
+  }
+
+  function openModal() {
+    statusEl.textContent = "";
+    buildOptions();
+    modal.hidden = false;
+    document.getElementById("cancelClear").focus();   // the CLEAR button starts disabled
+  }
+  function closeModal() {
+    modal.hidden = true;
+    openBtn.focus();
+  }
+
+  openBtn.addEventListener("click", openModal);
+  document.getElementById("cancelClear").addEventListener("click", closeModal);
+  modal.addEventListener("click", (e) => { if (e.target === modal) closeModal(); });   // tap outside
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !modal.hidden) closeModal(); });
+
+  clearBtn.addEventListener("click", () => {
+    const picked = Array.from(optionsEl.querySelectorAll("input:checked")).map((b) => b.value);
+    if (!picked.length) return;
+    const cleared = [];
+    try {
+      for (const key of picked) {
+        localStorage.removeItem(key);
+        cleared.push(GAMES.find((g) => g.key === key).name);
+      }
+      buildOptions();                                  // refresh the list with the new (empty) scores
+      statusEl.textContent = "Cleared: " + cleared.join(", ");
+    } catch (err) {
+      statusEl.textContent = "Couldn't clear scores (browser storage is blocked).";
+    }
+  });
+</script>
 </body>
 </html>
